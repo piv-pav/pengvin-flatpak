@@ -3,11 +3,18 @@
 Builds `dist/PengVIn-<version>-x86_64.flatpak` (version from `pengvin --version`) from upstream repositories around the
 internet with a single multi-stage `Containerfile` and podman.
 
+I personally don't like any compilers installed on my system, hence Podman as the build environment. It's ephimeral and reproducable.
+
 This repository contains only the Flatpak manifest, wrapper scripts and build
 recipe. It does not vendor or modify PengVIn's source code: the upstream tree is
 cloned at build time and pinned by commit in the `Containerfile`. Change
 `PENGVIN_REPO` / `PENGVIN_COMMIT` (or pass `--build-arg`) to build another
 revision or git mirror.
+
+## The Why
+
+1. Because PengVIn is a fairly new project that is hacky and don't have much reputation yet, I prefer additional bubblewrap between the app and my system.
+2. PengVIn requires patched version of RADV/mesa, and flatpak provides necessary isolation without messing with host system.
 
 ## Build
 
