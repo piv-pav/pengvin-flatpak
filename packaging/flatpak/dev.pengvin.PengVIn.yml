@@ -16,7 +16,7 @@ finish-args:
 add-extensions:
   dev.pengvin.PengVIn.BuildTools:
     directory: tools
-    version: '1'
+    version: 'stable'
     bundle: true
     no-autodownload: true
     add-ld-path: build/lib

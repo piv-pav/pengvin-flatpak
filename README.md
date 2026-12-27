@@ -56,7 +56,7 @@ An optional toolchain extension lets PengVIn's Mods browser fetch and build
 GTAHub source mods (VISE etc.) inside the Flatpak sandbox:
 
 ```sh
-flatpak install --user dist/PengVIn-Build-Tools-1-x86_64.flatpak
+flatpak install --user dist/PengVIn-Build-Tools-x86_64.flatpak
 ```
 
 The `dev.pengvin.PengVIn.BuildTools` extension (display name "PengVIn Build

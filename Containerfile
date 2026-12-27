@@ -151,7 +151,7 @@ RUN --mount=type=cache,target=/build/cache \
       /build/cache/out /build/context/dev.pengvin.PengVIn.yml \
  && mkdir -p /out \
  && flatpak build-bundle /build/repo "/out/PengVIn-$(cat version)-x86_64.flatpak" dev.pengvin.PengVIn \
- && flatpak build-bundle --runtime /build/repo /out/PengVIn-Build-Tools-1-x86_64.flatpak dev.pengvin.PengVIn.BuildTools 1
+ && flatpak build-bundle --runtime /build/repo /out/PengVIn-Build-Tools-x86_64.flatpak dev.pengvin.PengVIn.BuildTools stable
 
 FROM scratch AS bundle
 COPY --from=flatpak-build /out/ /
