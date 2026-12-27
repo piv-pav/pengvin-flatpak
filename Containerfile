@@ -56,6 +56,17 @@ RUN cargo build --release --locked -p pengvin --no-default-features --features l
  && stage wasted-extender libwasted_extender.so libwasted_extender.so mods/wasted-extender mod.toml icon.svg \
  && stage radio-volume libradio_volume.so libradio_volume.so mods/radio-volume mod.toml icon.svg
 
+RUN /build/target/release/pengvin --version | cut -d' ' -f2 > /out/version
+
+# Slim Rust toolchain for building GTAHub source mods inside the Flatpak.
+RUN tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+      -C /opt/rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu \
+      --exclude='./bin/clippy-driver' --exclude='./bin/cargo-clippy' \
+      --exclude='./bin/rustfmt' --exclude='./bin/cargo-fmt' --exclude='./bin/rustdoc' \
+      --exclude='./bin/rust-gdb' --exclude='./bin/rust-gdbgui' --exclude='./bin/rust-lldb' \
+      --exclude='./share' \
+      -czf /out/rust-toolchain.tar.gz .
+
 # --- prebuilt GPU components (FSR4, MFG, RR, XeSS, XeFG, Apex NR) ------------
 # Fedora 45 for glslang 16 (GL_EXT_float_e4m3) needed by Ray Regeneration 0.3.2.
 FROM registry.fedoraproject.org/fedora:45 AS components
@@ -83,6 +94,13 @@ RUN mkdir -p "$HOME" \
           "$XDG_DATA_HOME/PengVIn/deps/apex-nr" \
           /out/deps/
 
+# Info-ZIP unzip: the Freedesktop runtime ships bsdunzip, whose `-Z` zipinfo mode
+# PengVIn's mod browser relies on rejects `-Z` without extra options.
+FROM docker.io/library/debian:trixie AS unzip
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends unzip \
+ && rm -rf /var/lib/apt/lists/*
+
 # --- Flatpak: patched RADV + bundled artifacts -------------------------------
 FROM registry.fedoraproject.org/fedora:45 AS flatpak-build
 
@@ -107,16 +125,20 @@ COPY packaging/flatpak/dev.pengvin.PengVIn.yml \
      packaging/flatpak/stamp-checksums.py \
      packaging/flatpak/pengvin-wrapper.sh \
      packaging/flatpak/dev.pengvin.PengVIn.desktop \
-     packaging/flatpak/dev.pengvin.PengVIn-title.desktop ./
+     packaging/flatpak/dev.pengvin.PengVIn-title.desktop \
+     packaging/flatpak/dev.pengvin.PengVIn.BuildTools.metainfo.xml ./
 COPY --from=rust-build /src/patches/mesa.patch /src/LICENSE /src/README.md \
      /src/THIRD-PARTY.md /src/config.example.toml ./
 COPY --from=rust-build /src/crates/pengvin-gui/assets/icon-256.png \
      /src/crates/pengvin-gui/assets/icon-512.png ./
 COPY --from=rust-build /build/target/release/pengvin ./pengvin
 COPY --from=rust-build /out/mods ./pengvin-mods
+COPY --from=rust-build /out/version ./version
+COPY --from=rust-build /out/rust-toolchain.tar.gz ./pengvin-rust-toolchain.tar.gz
 COPY --from=components /out/deps ./pengvin-deps
 COPY --from=rust-build /src/crates/pengvin-core/src/mesa.rs /build/mesa.rs
 COPY packaging/flatpak/build-info.py /build/build-info.py
+COPY --from=unzip /usr/bin/unzip ./unzip
 
 RUN python3 /build/build-info.py /build/mesa.rs /build/context/mesa.patch /build/context/build-info.json \
  && tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf pengvin-deps.tar.gz pengvin-deps \
@@ -128,7 +150,8 @@ RUN --mount=type=cache,target=/build/cache \
       --repo=/build/repo --state-dir=/build/cache/state \
       /build/cache/out /build/context/dev.pengvin.PengVIn.yml \
  && mkdir -p /out \
- && flatpak build-bundle /build/repo /out/PengVIn-x86_64.flatpak dev.pengvin.PengVIn
+ && flatpak build-bundle /build/repo "/out/PengVIn-$(cat version)-x86_64.flatpak" dev.pengvin.PengVIn \
+ && flatpak build-bundle --runtime /build/repo /out/PengVIn-Build-Tools-1-x86_64.flatpak dev.pengvin.PengVIn.BuildTools 1
 
 FROM scratch AS bundle
-COPY --from=flatpak-build /out/PengVIn-x86_64.flatpak /PengVIn-x86_64.flatpak
+COPY --from=flatpak-build /out/ /

@@ -13,6 +13,13 @@ finish-args:
   - --device=all
   - --filesystem=/run/udev:ro
   - --filesystem=~/.local/share/PengVIn/mods:create
+add-extensions:
+  dev.pengvin.PengVIn.BuildTools:
+    directory: tools
+    version: '1'
+    bundle: true
+    no-autodownload: true
+    add-ld-path: build/lib
 modules:
   - name: pyyaml
     buildsystem: simple
@@ -145,6 +152,142 @@ modules:
       - type: archive
         path: pengvin-mods.tar.gz
         strip-components: 0
+  - name: build-tools
+    buildsystem: simple
+    build-commands:
+      - |
+        set -e
+        R=/app/tools/build
+        mkdir -p "$R/bin" "$R/lib" "$R/share/git-core" "$R/libexec/git-core" \
+          "$R/libexec/gcc/x86_64-unknown-linux-gnu/16.2.0" \
+          "$R/sysroot/usr/lib/x86_64-linux-gnu" \
+          "$R/lib/gcc/x86_64-unknown-linux-gnu/16.2.0" \
+          "$R/sysroot/lib64"
+        # git and libs missing from the Platform runtime.
+        cp -a /usr/libexec/git-core/. "$R/libexec/git-core/"
+        cp -a /usr/share/git-core/templates "$R/share/git-core/"
+        install -Dm755 unzip "$R/bin/unzip.real"
+        cat > "$R/bin/unzip" <<'EOF'
+        #!/bin/sh
+        LD_LIBRARY_PATH="/app/tools/build/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        export LD_LIBRARY_PATH
+        exec /app/tools/build/bin/unzip.real "$@"
+        EOF
+        chmod 755 "$R/bin/unzip"
+        cp -a /usr/lib/x86_64-linux-gnu/libbz2.so.1.0.8 "$R/lib/libbz2.so.1.0"
+        cp -a /usr/lib/x86_64-linux-gnu/libpkgconf.so.8* \
+              /usr/lib/x86_64-linux-gnu/libbfd-2.47.20260726.so \
+              /usr/lib/x86_64-linux-gnu/libopcodes-2.47.20260726.so \
+              /usr/lib/x86_64-linux-gnu/libctf.so.0* \
+              /usr/lib/x86_64-linux-gnu/libctf-nobfd.so.0* \
+              /usr/lib/x86_64-linux-gnu/libsframe.so.3* "$R/lib/"
+        # C/C++ compiler and binutils from the SDK.
+        cp -a /usr/bin/x86_64-unknown-linux-gnu-gcc-16.2.0 \
+              /usr/bin/x86_64-unknown-linux-gnu-g++ \
+              /usr/bin/pkgconf "$R/bin/"
+        cp -a /usr/x86_64-unknown-linux-gnu/bin/. "$R/bin/"
+        cp -a /usr/libexec/gcc/x86_64-unknown-linux-gnu/16.2.0/cc1 \
+              /usr/libexec/gcc/x86_64-unknown-linux-gnu/16.2.0/cc1plus \
+              /usr/libexec/gcc/x86_64-unknown-linux-gnu/16.2.0/collect2 \
+              /usr/libexec/gcc/x86_64-unknown-linux-gnu/16.2.0/liblto_plugin.so \
+              "$R/libexec/gcc/x86_64-unknown-linux-gnu/16.2.0/"
+        # sysroot: headers, glibc dev files, compilers' own libgcc; dev libs link against runtime libs.
+        cp -a /usr/include "$R/sysroot/usr/include"
+        cp -a /usr/lib/x86_64-linux-gnu/include "$R/sysroot/usr/lib/x86_64-linux-gnu/"
+        cp -a /usr/lib/x86_64-linux-gnu/dbus-1.0 "$R/sysroot/usr/lib/x86_64-linux-gnu/"
+        # GCC derives its include prefix from the executable path, not the sysroot.
+        ln -sfn sysroot/usr/include "$R/include"
+        cp -a /usr/lib/gcc/x86_64-unknown-linux-gnu/16.2.0/. \
+              "$R/lib/gcc/x86_64-unknown-linux-gnu/16.2.0/"
+        cd /usr/lib/x86_64-linux-gnu
+        for f in *.so *.so.*; do
+          [ -e "$f" ] || [ -L "$f" ] || continue
+          if [ -L "$f" ]; then
+            t=$(basename "$(readlink -f "$f")")
+            ln -sfn "/usr/lib/x86_64-linux-gnu/$t" "$R/sysroot/usr/lib/x86_64-linux-gnu/$f"
+          elif [ -f "$f" ]; then
+            case $f in
+              *.so) cp -a "$f" "$R/sysroot/usr/lib/x86_64-linux-gnu/" ;;
+              *) ln -sfn "/usr/lib/x86_64-linux-gnu/$f" "$R/sysroot/usr/lib/x86_64-linux-gnu/$f" ;;
+            esac
+          fi
+        done
+        cp -a *.o libc_nonshared.a libdl.a libpthread.a librt.a libutil.a \
+              "$R/sysroot/usr/lib/x86_64-linux-gnu/" 2>/dev/null || true
+        for d in /usr/lib/x86_64-linux-gnu/pkgconfig /usr/share/pkgconfig /usr/lib/pkgconfig; do
+          [ -d "$d" ] || continue
+          mkdir -p "$R/sysroot/usr/${d#/usr/}"
+          cp -a "$d/." "$R/sysroot/usr/${d#/usr/}/"
+        done
+        ln -sfn /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 \
+          "$R/sysroot/lib64/ld-linux-x86-64.so.2"
+        # Wrapper scripts point the compiler at the relocated SDK tree.
+        for tool in gcc g++ cc c++ cpp; do
+          case $tool in
+            gcc) driver=x86_64-unknown-linux-gnu-gcc-16.2.0 ;;
+            g++) driver=x86_64-unknown-linux-gnu-g++ ;;
+            cc) driver=x86_64-unknown-linux-gnu-gcc-16.2.0 ;;
+            c++) driver=x86_64-unknown-linux-gnu-g++ ;;
+            cpp) driver=x86_64-unknown-linux-gnu-gcc-16.2.0 ;;
+          esac
+          extra=""
+          [ "$tool" = cpp ] && extra="-E"
+          cat > "$R/bin/$tool" <<EOF
+        #!/bin/sh
+        PATH=/app/tools/build/bin:\$PATH
+        export PATH
+        exec /app/tools/build/bin/$driver $extra -fno-use-linker-plugin -B/app/tools/build/libexec/gcc/x86_64-unknown-linux-gnu/16.2.0/ --sysroot=/app/tools/build/sysroot "\$@"
+        EOF
+          chmod 755 "$R/bin/$tool"
+        done
+        cat > "$R/bin/git" <<'EOF'
+        #!/bin/sh
+        PATH=/app/tools/build/bin:$PATH
+        export PATH
+        GIT_EXEC_PATH=/app/tools/build/libexec/git-core
+        GIT_TEMPLATE_DIR=/app/tools/build/share/git-core/templates
+        export GIT_EXEC_PATH GIT_TEMPLATE_DIR
+        exec /app/tools/build/libexec/git-core/git "$@"
+        EOF
+        chmod 755 "$R/bin/git"
+        ln -sfn pkgconf "$R/bin/pkg-config"
+        # Smoke-test the tools from their final mount paths.
+        export PATH="$R/bin:$PATH"
+        export PKG_CONFIG_PATH="$R/sysroot/usr/lib/x86_64-linux-gnu/pkgconfig:$R/sysroot/usr/share/pkgconfig"
+        export PKG_CONFIG_SYSROOT_DIR="$R/sysroot"
+        git --version
+        printf 'int f(void){return 1;}\n' > /tmp/a.c
+        cc -shared -fPIC /tmp/a.c -o /tmp/a.so
+        printf '#include <string>\nextern "C" int g(void){return (int)std::string("hi").size();}\n' > /tmp/b.cpp
+        c++ -shared -fPIC /tmp/b.cpp -o /tmp/b.so
+        printf '#include <dbus/dbus.h>\nint h(void){return 0;}\n' > /tmp/c.c
+        cc -shared -fPIC /tmp/c.c $(pkg-config --cflags --libs dbus-1) -o /tmp/c.so
+        unzip -v | head -1
+    sources:
+      - type: file
+        path: unzip
+  - name: rust-toolchain
+    buildsystem: simple
+    build-options:
+      # flatpak-builder's debuginfo stripper zeroes Rust's out-of-line program headers.
+      strip: false
+      no-debuginfo: true
+    build-commands:
+      - |
+        set -e
+        mkdir -p /app/tools/rust
+        for d in bin etc lib libexec; do
+          [ -e "$d" ] && cp -a "$d" /app/tools/rust/
+        done
+        export PATH="/app/tools/rust/bin:/app/tools/build/bin:$PATH"
+        export CARGO_HOME=/tmp/cargo-home
+        rustc --version
+        cargo --version
+        printf 'pub extern "C" fn f() -> i32 { 42 }\n' > /tmp/t.rs
+        rustc --crate-type cdylib /tmp/t.rs -o /tmp/t.so
+    sources:
+      - type: archive
+        path: pengvin-rust-toolchain.tar.gz
   - name: pengvin
     buildsystem: simple
     build-commands:
@@ -158,6 +301,7 @@ modules:
       - install -Dm644 README.md /app/share/doc/dev.pengvin.PengVIn/README.md
       - install -Dm644 THIRD-PARTY.md /app/share/doc/dev.pengvin.PengVIn/THIRD-PARTY.md
       - install -Dm644 config.example.toml /app/share/doc/dev.pengvin.PengVIn/config.example.toml
+      - install -Dm644 dev.pengvin.PengVIn.BuildTools.metainfo.xml /app/share/metainfo/dev.pengvin.PengVIn.BuildTools.metainfo.xml
     sources:
       - type: file
         path: pengvin
@@ -179,3 +323,5 @@ modules:
         path: THIRD-PARTY.md
       - type: file
         path: config.example.toml
+      - type: file
+        path: dev.pengvin.PengVIn.BuildTools.metainfo.xml

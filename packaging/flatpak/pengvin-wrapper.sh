@@ -42,4 +42,22 @@ if [ -d /app/share/pengvin/mods ]; then
     fi
   done
 fi
+# Optional toolchain extensions: dev.pengvin.PengVIn.build and .rust.
+tools=/app/tools/build
+if [ -d "$tools/bin" ]; then
+  PATH="$tools/bin:$PATH"
+  GIT_EXEC_PATH="$tools/libexec/git-core"
+  GIT_TEMPLATE_DIR="$tools/share/git-core/templates"
+  PKG_CONFIG_PATH="$tools/sysroot/usr/lib/x86_64-linux-gnu/pkgconfig:$tools/sysroot/usr/share/pkgconfig"
+  PKG_CONFIG_SYSROOT_DIR="$tools/sysroot"
+  export GIT_EXEC_PATH GIT_TEMPLATE_DIR PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR
+fi
+rust=/app/tools/rust
+if [ -d "$rust/bin" ]; then
+  PATH="$rust/bin:$PATH"
+  CARGO_HOME="$data/PengVIn/cargo"
+  export CARGO_HOME
+  mkdir -p "$CARGO_HOME"
+fi
+export PATH
 exec /app/libexec/pengvin/pengvin "$@"

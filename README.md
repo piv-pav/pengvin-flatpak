@@ -1,6 +1,6 @@
 # PengVIn Flatpak packaging
 
-Builds `dist/PengVIn-x86_64.flatpak` from upstream repositories around the
+Builds `dist/PengVIn-<version>-x86_64.flatpak` (version from `pengvin --version`) from upstream repositories around the
 internet with a single multi-stage `Containerfile` and podman.
 
 This repository contains only the Flatpak manifest, wrapper scripts and build
@@ -48,17 +48,31 @@ Stages:
 ## Install / run
 
 ```sh
-flatpak install --user dist/PengVIn-x86_64.flatpak
+flatpak install --user dist/PengVIn-0.3.3-x86_64.flatpak
 flatpak run dev.pengvin.PengVIn
 ```
 
+An optional toolchain extension lets PengVIn's Mods browser fetch and build
+GTAHub source mods (VISE etc.) inside the Flatpak sandbox:
+
+```sh
+flatpak install --user dist/PengVIn-Build-Tools-1-x86_64.flatpak
+```
+
+The `dev.pengvin.PengVIn.BuildTools` extension (display name "PengVIn Build
+Tools") bundles git 2.56, Info-ZIP unzip, GCC
+16.2 C/C++ + binutils, pkg-config with a minimal sysroot from the Freedesktop
+SDK, and Rust/Cargo 1.100.1 (~870 MB installed). The wrapper adds it to `PATH`
+(and sets `CARGO_HOME`, `GIT_EXEC_PATH`, `PKG_CONFIG_*`) only when present;
+without it the app still runs and prebuilt mods install.
+
 ## Release asset
 
-The built file is `dist/PengVIn-x86_64.flatpak`. Attach it to a GitHub release
+The built file is `dist/PengVIn-0.3.3-x86_64.flatpak`. Attach it to a GitHub release
 if you publish builds, for example:
 
 ```sh
-gh release create v0.3.3 dist/PengVIn-x86_64.flatpak --title PengVIn 0.3.3
+gh release create v0.3.3 dist/PengVIn-0.3.3-x86_64.flatpak --title PengVIn 0.3.3
 ```
 
 `dist/`, `build/` and `cache/` are gitignored.
@@ -78,9 +92,10 @@ gh release create v0.3.3 dist/PengVIn-x86_64.flatpak --title PengVIn 0.3.3
 - Not bundled: DLSS/DLSSG (needs NVIDIA/Proton GPU captures), DLSSNR-AMD
   (RDNA 4 only; add `dlssnr` to the `setup` step if wanted), patched NVK
   (NVIDIA) and `pengvin-priority` (needs root).
-- The Flatpak runtime has no compiler/Rust/curl/unzip/git, so on-demand setup
-  builds and source mod builds don't work in the sandbox; use `flatpak update`
-  instead of in-app updates.
+- The runtime has no compiler/Rust/git and only ships bsdunzip (incompatible
+  with PengVIn's `unzip -Z` check); source mod builds need the optional
+  `PengVIn-Build-Tools` extension above. On-demand `setup` builds still need the SDK
+  and are not supported; use `flatpak update` instead of in-app updates.
 - Needs AVX2 CPU and AMD RDNA 2–4; game files must be supplied by you.
 - No game filesystem access is pre-configured (only `/run/udev:ro` for
   controllers and `~/.local/share/PengVIn/mods` for mods); grant your dump path
