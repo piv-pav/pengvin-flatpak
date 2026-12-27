@@ -1,0 +1,181 @@
+app-id: dev.pengvin.PengVIn
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: pengvin
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --device=all
+  - --filesystem=/run/udev:ro
+  - --filesystem=~/.local/share/PengVIn/mods:create
+modules:
+  - name: pyyaml
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/lib/pengvin/pylibs
+      - cp -r lib/yaml /app/lib/pengvin/pylibs/
+    sources:
+      - type: archive
+        url: https://files.pythonhosted.org/packages/e8/84/61687654a726c5a28b92f74c70745ee9bf769167e0222135399fe183abbe/pyyaml-6.0.5.tar.gz
+        sha256: 0a4ff1cc504d5eb9d6b29df2b701379809d9a98a6d30c09a0ae135feb9b3b5f4
+        strip-components: 1
+  - name: patched-radv
+    buildsystem: simple
+    build-commands:
+      - |
+        set -e
+        export PYTHONPATH=/app/lib/pengvin/pylibs
+        # Hide the SDK's libdrm so Mesa uses its pinned libdrm wrap as it does upstream.
+        mkdir -p /tmp/pc
+        for f in /usr/lib/x86_64-linux-gnu/pkgconfig/*.pc /usr/lib/pkgconfig/*.pc /usr/share/pkgconfig/*.pc; do
+          [ -e "$f" ] || continue
+          case ${f##*/} in libdrm*) continue ;; esac
+          ln -sf "$f" /tmp/pc/
+        done
+        export PKG_CONFIG_LIBDIR=/tmp/pc
+        unset PKG_CONFIG_PATH
+        tag=$(python3 -c 'import json; print(json.load(open("build-info.json"))["tag"])')
+        if [ -d .git ]; then
+          idx=$(mktemp)
+          GIT_INDEX_FILE=$idx git read-tree HEAD
+          GIT_INDEX_FILE=$idx git add -A
+          tree=$(GIT_INDEX_FILE=$idx git write-tree)
+          rm -f "$idx"
+          id=$( { printf '%s\n' "$tag"; git diff --full-index --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ HEAD -- . \
+            ':(exclude)src/amd/vulkan/pengvin_probe.h' \
+            ':(exclude)src/amd/vulkan/radv_cmd_buffer.c' \
+            ':(exclude)src/amd/vulkan/radv_device_memory.c' \
+            ':(exclude)src/amd/vulkan/radv_pengvin_probe.*' \
+            ':(exclude)src/amd/vulkan/radv_pv_*' \
+            ':(exclude)src/amd/vulkan/radv_queue.c' \
+            ':(exclude)src/amd/vulkan/winsys' \
+            ':(exclude)src/vulkan/runtime/vk_frame_pacer.c' \
+            ':(exclude)src/vulkan/wsi' \
+            ':(exclude)src/nouveau/' \
+            ':(exclude)include/drm-uapi/nouveau_drm.h'; } | sha1sum | cut -d' ' -f1 )
+        else
+          tree=unknown
+          id=$(sha1sum mesa.patch | cut -d' ' -f1)
+        fi
+        mkdir -p subprojects/packagecache
+        cp -f libdrm-2.4.133.tar.xz wayland-protocols-1.49.tar.xz subprojects/packagecache/
+        # Built with x86-64-v3 instead of upstream's -march=native so the bundled
+        # driver works across AVX2 CPUs. The .pengvin.json options string is still
+        # the one this pengvin expects, so it treats the driver as current.
+        meson setup _flatpak_build --prefix=/app/lib/pengvin/radv --libdir=lib/x86_64-linux-gnu \
+          --buildtype release \
+          -Dc_args=-march=x86-64-v3 -Dcpp_args=-march=x86-64-v3 -Db_ndebug=true \
+          -Dvulkan-drivers=amd -Dgallium-drivers= -Dplatforms=x11,wayland -Dllvm=disabled \
+          -Dgles1=disabled -Dgles2=disabled -Dopengl=false -Dgbm=disabled -Dglx=disabled -Degl=disabled \
+          -Dvideo-codecs= -Dvulkan-layers= -Dtools= -Ddisplay-info=disabled -Dspirv-tools=disabled \
+          -Dallow-fallback-for=libdrm -Dlibdrm:default_library=static \
+          -Dradv-build-id="$id"
+        ninja -C _flatpak_build
+        meson install -C _flatpak_build --no-rebuild
+        test -f /app/lib/pengvin/radv/share/vulkan/icd.d/radeon_icd.x86_64.json
+        python3 - "$tree" <<'PY'
+        import json, sys
+        info = json.load(open("build-info.json"))
+        schema = None
+        try:
+            for line in open("src/amd/vulkan/pengvin_probe.h"):
+                if line.startswith("#define PV_SCHEMA 0x"):
+                    schema = int(line.split()[2].rstrip("ull\n"), 16)
+                    break
+        except FileNotFoundError:
+            pass
+        abi = None
+        try:
+            for line in open("src/vulkan/runtime/vk_unified_memory.h"):
+                if line.startswith("#define VK_UNIFIED_MEMORY_ABI_VERSION_PENGVIN "):
+                    abi = int(line.split()[2])
+                    break
+        except FileNotFoundError:
+            pass
+        built = {
+            "tree": sys.argv[1],
+            "pin": info["pin"],
+            "options": info["options"],
+            "probe_schema": schema,
+            "abi": abi,
+        }
+        with open("/app/lib/pengvin/radv/.pengvin.json", "w") as f:
+            json.dump(built, f)
+        PY
+    sources:
+      - type: git
+        url: https://gitlab.freedesktop.org/mesa/mesa.git
+        tag: mesa-26.3.1
+        commit: fec8830e9c94b1d67f3d8469467d5529fb2978cd
+      - type: patch
+        path: mesa.patch
+      - type: file
+        path: mesa.patch
+        dest-filename: mesa.patch
+      - type: file
+        path: build-info.json
+      - type: file
+        url: https://dri.freedesktop.org/libdrm/libdrm-2.4.133.tar.xz
+        sha256: fc68f9d0ba2ea63c9432a299e14fea09fad7a8a66e8039fcd7802ca59f77b4f5
+        dest-filename: libdrm-2.4.133.tar.xz
+      - type: file
+        url: https://gitlab.freedesktop.org/wayland/wayland-protocols/-/releases/1.49/downloads/wayland-protocols-1.49.tar.xz
+        sha256: ec4c8f74942d6dff7ace8b4ce4764f0ef9ff618a935d974ea77edee2ad240b14
+        dest-filename: wayland-protocols-1.49.tar.xz
+  - name: prebuilt-deps
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/lib/pengvin/deps
+      - cp -a pengvin-deps/. /app/lib/pengvin/deps/
+    sources:
+      - type: archive
+        path: pengvin-deps.tar.gz
+        strip-components: 0
+  - name: prebuilt-mods
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/share/pengvin/mods
+      - cp -a pengvin-mods/. /app/share/pengvin/mods/
+    sources:
+      - type: archive
+        path: pengvin-mods.tar.gz
+        strip-components: 0
+  - name: pengvin
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 pengvin /app/libexec/pengvin/pengvin
+      - install -Dm755 pengvin-wrapper.sh /app/bin/pengvin
+      - install -Dm644 dev.pengvin.PengVIn.desktop /app/share/applications/dev.pengvin.PengVIn.desktop
+      - install -Dm644 dev.pengvin.PengVIn-title.desktop /app/share/applications/dev.pengvin.PengVIn-title.desktop
+      - install -Dm644 icon-256.png /app/share/icons/hicolor/256x256/apps/dev.pengvin.PengVIn.png
+      - install -Dm644 icon-512.png /app/share/icons/hicolor/512x512/apps/dev.pengvin.PengVIn.png
+      - install -Dm644 LICENSE /app/share/licenses/dev.pengvin.PengVIn/LICENSE
+      - install -Dm644 README.md /app/share/doc/dev.pengvin.PengVIn/README.md
+      - install -Dm644 THIRD-PARTY.md /app/share/doc/dev.pengvin.PengVIn/THIRD-PARTY.md
+      - install -Dm644 config.example.toml /app/share/doc/dev.pengvin.PengVIn/config.example.toml
+    sources:
+      - type: file
+        path: pengvin
+      - type: file
+        path: pengvin-wrapper.sh
+      - type: file
+        path: dev.pengvin.PengVIn.desktop
+      - type: file
+        path: dev.pengvin.PengVIn-title.desktop
+      - type: file
+        path: icon-256.png
+      - type: file
+        path: icon-512.png
+      - type: file
+        path: LICENSE
+      - type: file
+        path: README.md
+      - type: file
+        path: THIRD-PARTY.md
+      - type: file
+        path: config.example.toml
