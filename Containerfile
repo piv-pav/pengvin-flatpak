@@ -10,7 +10,7 @@
 # --- pengvin binary + built-in mods -----------------------------------------
 FROM docker.io/library/debian:trixie AS rust-build
 
-ARG PENGVIN_REPO=https://git.gtahub.st/Panzanella/PengVIn.git
+ARG PENGVIN_REPO=https://oak.radicle.garden/z2K8fticzSEZb5PF9YDFk2GHY3V3b.git
 ARG PENGVIN_COMMIT=868b0c824a88fde6517187d9b02a0397a2e3ffbc
 
 ENV RUSTUP_HOME=/opt/rustup \
