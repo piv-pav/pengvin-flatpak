@@ -24,7 +24,7 @@ for token in re.findall(r'"[^"]*"|\b[a-z]+\b', array):
 options = " ".join(values)
 
 patch = open(patch_path, "rb").read()
-foreign = ("src/nouveau/", "include/drm-uapi/nouveau_drm.h")
+foreign = ("src/nouveau/", "include/drm-uapi/nouveau_drm.h", "src/intel/")
 keep = True
 part = bytearray()
 prefix = b"diff --git a/"

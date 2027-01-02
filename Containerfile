@@ -11,7 +11,7 @@
 FROM docker.io/library/debian:trixie AS rust-build
 
 ARG PENGVIN_REPO=https://oak.radicle.garden/z2K8fticzSEZb5PF9YDFk2GHY3V3b.git
-ARG PENGVIN_COMMIT=868b0c824a88fde6517187d9b02a0397a2e3ffbc
+ARG PENGVIN_COMMIT=149cd17dafac8f2fd6c04a66b6559f3195464c99
 
 ENV RUSTUP_HOME=/opt/rustup \
     CARGO_HOME=/opt/cargo \
@@ -19,13 +19,23 @@ ENV RUSTUP_HOME=/opt/rustup \
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      build-essential git glslang-tools pkg-config curl xz-utils ca-certificates \
+      build-essential git pkg-config curl xz-utils ca-certificates cmake \
       libvulkan-dev libasound2-dev \
       libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxss-dev \
       libxshmfence-dev libxcb1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
       libfontconfig-dev libpulse-dev libpipewire-0.3-dev \
       libdbus-1-dev libcurl4-openssl-dev libssl-dev \
  && rm -rf /var/lib/apt/lists/*
+
+# Upstream 0.3.4 shaders need glslang 16; Debian trixie packages 15.1.
+RUN mkdir -p /tmp/glslang \
+ && curl -sSfL -o /tmp/glslang.tar.gz \
+      https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-linux-x86_64-release.tar.gz \
+ && echo "d0b5b4e5c49555481787cbe609dc1852e5b3c2c077d2ff2c1c1286f2d8697b9c  /tmp/glslang.tar.gz" | sha256sum -c - \
+ && tar xzf /tmp/glslang.tar.gz -C /tmp/glslang \
+ && install -m755 /tmp/glslang/bin/glslang /usr/local/bin/glslang \
+ && ln -s glslang /usr/local/bin/glslangValidator \
+ && rm -rf /tmp/glslang /tmp/glslang.tar.gz
 
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal \
       --default-toolchain 1.100.1 --component rustfmt,clippy
@@ -42,7 +52,7 @@ SHELL ["/bin/bash", "-c"]
 RUN cargo build --release --locked -p pengvin --no-default-features --features launcher \
  && /build/target/release/pengvin --version \
  && cargo build --release --locked \
-      -p cheat-menu -p villain-wear -p spotify-radio -p wasted-extender -p radio-volume \
+      -p cheat-menu -p villain-wear -p spotify-radio -p wasted-extender -p radio-volume -p lobo-claus \
  && mkdir -p /out/mods \
  && stage() { \
       id=$1; artifact=$2; library=$3; folder=$4; shift 4; \
@@ -54,7 +64,8 @@ RUN cargo build --release --locked -p pengvin --no-default-features --features l
  && stage villain-wear libvillain_wear.so libvillain_wear.so mods/villain-wear mod.toml icon.svg release-render.txt \
  && stage spotify-radio libspotify_radio.so spotify-radio.so mods/spotify-radio mod.toml icon.svg \
  && stage wasted-extender libwasted_extender.so libwasted_extender.so mods/wasted-extender mod.toml icon.svg \
- && stage radio-volume libradio_volume.so libradio_volume.so mods/radio-volume mod.toml icon.svg
+ && stage radio-volume libradio_volume.so libradio_volume.so mods/radio-volume mod.toml icon.svg \
+ && stage lobo-claus liblobo_claus.so liblobo_claus.so mods/lobo-claus mod.toml icon.png
 
 RUN /build/target/release/pengvin --version | cut -d' ' -f2 > /out/version
 

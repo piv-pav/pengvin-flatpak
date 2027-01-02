@@ -56,15 +56,25 @@ modules:
           id=$( { printf '%s\n' "$tag"; git diff --full-index --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ HEAD -- . \
             ':(exclude)src/amd/vulkan/pengvin_probe.h' \
             ':(exclude)src/amd/vulkan/radv_cmd_buffer.c' \
+            ':(exclude)src/amd/vulkan/radv_cs.c' \
             ':(exclude)src/amd/vulkan/radv_device_memory.c' \
             ':(exclude)src/amd/vulkan/radv_pengvin_probe.*' \
             ':(exclude)src/amd/vulkan/radv_pv_*' \
             ':(exclude)src/amd/vulkan/radv_queue.c' \
             ':(exclude)src/amd/vulkan/winsys' \
+            ':(exclude)src/util/meson.build' \
+            ':(exclude)src/util/ralloc.c' \
+            ':(exclude)src/util/region.*' \
+            ':(exclude)src/util/vma.*' \
             ':(exclude)src/vulkan/runtime/vk_frame_pacer.c' \
+            ':(exclude)src/vulkan/runtime/vk_log.c' \
+            ':(exclude)src/vulkan/runtime/vk_meta.c' \
+            ':(exclude)src/vulkan/runtime/vk_pipeline.c' \
+            ':(exclude)src/vulkan/runtime/vk_shader.c' \
             ':(exclude)src/vulkan/wsi' \
             ':(exclude)src/nouveau/' \
-            ':(exclude)include/drm-uapi/nouveau_drm.h'; } | sha1sum | cut -d' ' -f1 )
+            ':(exclude)include/drm-uapi/nouveau_drm.h' \
+            ':(exclude)src/intel/'; } | sha1sum | cut -d' ' -f1 )
         else
           tree=unknown
           id=$(sha1sum mesa.patch | cut -d' ' -f1)
@@ -104,12 +114,21 @@ modules:
                     break
         except FileNotFoundError:
             pass
+        shader_modules = None
+        try:
+            for line in open("src/compiler/spirv/pvir.h"):
+                if line.startswith("#define PVIR_VERSION "):
+                    shader_modules = int(line.split()[2].rstrip("u\n"))
+                    break
+        except FileNotFoundError:
+            pass
         built = {
             "tree": sys.argv[1],
             "pin": info["pin"],
             "options": info["options"],
             "probe_schema": schema,
             "abi": abi,
+            "shader_modules": shader_modules,
         }
         with open("/app/lib/pengvin/radv/.pengvin.json", "w") as f:
             json.dump(built, f)

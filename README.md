@@ -36,6 +36,7 @@ The build fetches:
 - PengVIn source from its git mirror (pinned commit, see `Containerfile`)
 - Mesa 26.3.1 from `gitlab.freedesktop.org` plus the pinned `libdrm` and
   `wayland-protocols` archives
+- glslang 16.7.0 from its GitHub release
 - PyYAML from `files.pythonhosted.org`
 - the GPU components PengVIn's `setup` command downloads during the build
 - Rust toolchain and crates from their upstream sources
@@ -55,7 +56,7 @@ Stages:
 ## Install / run
 
 ```sh
-flatpak install --user dist/PengVIn-0.3.3-x86_64.flatpak
+flatpak install --user dist/PengVIn-0.3.4-x86_64.flatpak
 flatpak run dev.pengvin.PengVIn
 ```
 
@@ -75,12 +76,17 @@ without it the app still runs and prebuilt mods install.
 
 ## Release asset
 
-The built file is `dist/PengVIn-0.3.3-x86_64.flatpak`. Attach it to a GitHub release
-if you publish builds, for example:
+The built files are `dist/PengVIn-0.3.4-x86_64.flatpak` and
+`dist/PengVIn-Build-Tools-x86_64.flatpak`. Attach both to a GitHub release if you
+publish builds, for example:
 
 ```sh
-gh release create v0.3.3 dist/PengVIn-0.3.3-x86_64.flatpak --title PengVIn 0.3.3
+gh release create v0.3.4 dist/PengVIn-0.3.4-x86_64.flatpak \
+  dist/PengVIn-Build-Tools-x86_64.flatpak --title PengVIn 0.3.4
 ```
+
+If `PengVIn-Build-Tools` is already installed, it may not update because the
+extension is built with the same tools as before.
 
 `dist/`, `build/` and `cache/` are gitignored.
 
@@ -89,21 +95,30 @@ gh release create v0.3.3 dist/PengVIn-0.3.3-x86_64.flatpak --title PengVIn 0.3.3
 - `pengvin` binary + patched RADV (Mesa 26.3.1, RADV-only, AMD).
 - Prebuilt components: FSR4, FSR multi-frame generation, AMD Ray Regeneration,
   XeSS, XeFG, Apex NR. `pengvin setup` sees them as `current`.
-- 5 built-in mods (Cheat Menu, Villain Wear, Spotify Radio, Wasted Extender,
-  Radio volume), copied into `~/.local/share/PengVIn/mods` on first launch.
+- 6 built-in mods (Cheat Menu, Villain Wear, Spotify Radio, Wasted Extender,
+  Radio volume, lobo claus), copied into `~/.local/share/PengVIn/mods` on
+  first launch.
   Downloaded/built mods live in that same host-visible folder (shared with a
   native install), linked into the sandbox.
 
 ## Limitations
 
 - Not bundled: DLSS/DLSSG (needs NVIDIA/Proton GPU captures), DLSSNR-AMD
-  (RDNA 4 only; add `dlssnr` to the `setup` step if wanted), patched NVK
-  (NVIDIA) and `pengvin-priority` (needs root).
+  (RDNA 4 only; add `dlssnr` to the `setup` step if wanted) and
+  `pengvin-priority` (needs root).
+- Not bundled in 0.3.4: patched NVK (NVIDIA) and ANV (Intel). Each is a
+  separate Mesa build with extra dependencies (LLVM, Rust for NVK). NVK also
+  needs the patched Nouveau kernel module, which flatpak cannot install; if you
+  already have that module it could work, but we have not built or tested an
+  NVK bundle yet. Intel support is still experimental upstream. This bundle is
+  AMD RADV-only for now.
 - The runtime has no compiler/Rust/git and only ships bsdunzip (incompatible
   with PengVIn's `unzip -Z` check); source mod builds need the optional
   `PengVIn-Build-Tools` extension above. On-demand `setup` builds still need the SDK
   and are not supported; use `flatpak update` instead of in-app updates.
-- Needs AVX2 CPU and AMD RDNA 2–4; game files must be supplied by you.
+- Needs AVX2 CPU and AMD RDNA 2–4 (upstream 0.3.4 also supports NVIDIA and
+  experimentally Intel Arc B, but this bundle only carries AMD RADV); game
+  files must be supplied by you.
 - No game filesystem access is pre-configured (only `/run/udev:ro` for
   controllers and `~/.local/share/PengVIn/mods` for mods); grant your dump path
   with
